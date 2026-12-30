@@ -6,5 +6,3 @@ torchvision
 numpy
 requests
 gdown
-lime
-scikit-image

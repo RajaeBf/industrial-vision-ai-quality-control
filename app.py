@@ -10,11 +10,12 @@ Le checkpoint attendu est est dans le dossier drive :
 """
 import os
 import tempfile
+
 import cv2
 import numpy as np
 import streamlit as st
 import gdown
-from lime_explanation import explain_with_lime
+
 from patchcore_inference import load_model, analyze_product
 
 st.set_page_config(page_title="Controle qualite - PatchCore", layout="wide")
@@ -90,134 +91,47 @@ tab_images, tab_calib = st.tabs(["🖼️ Images individuelles", "🎯 Calibrer 
 
 def _run_analysis(model, device, items, threshold):
     """items : liste de (nom, image_bgr)."""
-
     n_ok, n_defaut = 0, 0
     scores = []
-
     for i, (name, crop) in enumerate(items):
-
-        result = analyze_product(
-            model,
-            device,
-            crop,
-            threshold=threshold
-        )
-
-        lime_result = explain_with_lime(
-            model=model,
-            device=device,
-            image_bgr=crop,
-            threshold=threshold,
-            num_samples=50
-        )
-
+        result = analyze_product(model, device, crop, threshold=threshold)
         scores.append(result["score"])
         n_ok += result["status"] == "OK"
         n_defaut += result["status"] == "DEFAUT"
 
         col1, col2, col3 = st.columns([1, 1, 2])
-
         with col1:
-            st.image(
-                cv2.cvtColor(crop, cv2.COLOR_BGR2RGB),
-                caption=name
-            )
-
+            st.image(cv2.cvtColor(crop, cv2.COLOR_BGR2RGB), caption=name)
         with col2:
-            badge = (
-                "✅ OK"
-                if result["status"] == "OK"
-                else "❌ DEFAUT"
-            )
-
+            badge = "✅ OK" if result["status"] == "OK" else "❌ DEFAUT"
             st.metric("Statut", badge)
-            st.write(
-                f"Score d'anomalie : `{result['score']:.6f}`"
-            )
-
+            st.write(f"Score d'anomalie : `{result['score']:.6f}`")
             if result["defect_bbox"]:
                 x, y, w, h = result["defect_bbox"]
-
-                st.write(
-                    f"Position du défaut : "
-                    f"`({x}, {y}, {w}, {h})`"
-                )
-
+                st.write(f"Position du defaut (x, y, w, h) : `({x}, {y}, {w}, {h})`")
         with col3:
             st.image(
-                cv2.cvtColor(
-                    result["heatmap_overlay"],
-                    cv2.COLOR_BGR2RGB
-                ),
-                caption="Heatmap PatchCore + zone du défaut",
-                use_container_width=True
+                cv2.cvtColor(result["heatmap_overlay"], cv2.COLOR_BGR2RGB),
+                caption="Carte de chaleur + zone du defaut",
             )
-
-            st.image(
-                lime_result["lime_overlay"],
-                caption="Explication LIME",
-                use_container_width=True
-            )
-
-        with st.expander(
-            "Pourquoi PatchCore a pris cette décision ?"
-        ):
-            st.write(
-                "LIME masque différentes régions de l'image "
-                "et relance PatchCore. Les régions dont le "
-                "masquage modifie fortement le score sont "
-                "considérées comme importantes pour la décision."
-            )
-
-            st.write("Contributions des régions :")
-
-            for item in lime_result["contributions"]:
-                sign = (
-                    "+"
-                    if item["contribution"] > 0
-                    else ""
-                )
-
-                st.write(
-                    f"Superpixel "
-                    f"{item['superpixel_id']} : "
-                    f"{sign}{item['contribution']:.4f} — "
-                    f"{item['effect']}"
-                )
-
         if i == 0:
-            with st.expander(
-                "🔧 Debug — sortie brute du modèle"
-            ):
-                st.write(
-                    f"Type : "
-                    f"`{result['debug_raw_output_type']}`"
-                )
-
-                st.code(
-                    result["debug_raw_output_repr"]
-                )
-
+            with st.expander("🔧 Debug (premier produit) — type et contenu brut de la sortie modele"):
+                st.write(f"Type : `{result['debug_raw_output_type']}`")
+                st.code(result["debug_raw_output_repr"])
         st.divider()
 
-    st.subheader("Résumé")
-
+    st.subheader("Resume")
     c1, c2, c3, c4 = st.columns(4)
-
-    c1.metric("Total analysé", len(items))
+    c1.metric("Total analyse", len(items))
     c2.metric("Bons", n_ok)
-    c3.metric("Défectueux", n_defaut)
-    c4.metric(
-        "Plage de scores",
-        f"{min(scores):.3f} — {max(scores):.3f}"
-    )
-
+    c3.metric("Defectueux", n_defaut)
+    c4.metric("Plage de scores", f"{min(scores):.3f} — {max(scores):.3f}")
     if max(scores) - min(scores) < 1e-6:
         st.error(
-            "Tous les scores sont identiques. "
-            "Le checkpoint a probablement un problème "
-            "de calibration."
+            "Tous les scores sont identiques : le checkpoint a probablement un "
+            "probleme de calibration plutot qu'un probleme de pipeline."
         )
+
 
 with tab_images:
     st.caption(
